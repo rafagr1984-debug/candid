@@ -1,0 +1,35 @@
+name: "Scanner: Developer Experience"
+
+on:
+  schedule:
+    - cron: "0 17 * * *" # Daily at 17:00 UTC
+  workflow_dispatch:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run DX Scanner
+        run: |
+          claude --print \
+            --model claude-sonnet-4-5-20250929 \
+            --prompt "$(cat .agents/scanner-dx.md)" \
+            --allowedTools "Bash(npx tsc:*),Bash(npm run lint:*),Bash(npm outdated:*),Bash(gh issue:*),Read,Glob,Grep"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

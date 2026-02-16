@@ -1,0 +1,386 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────
+
+enum UserRole {
+  CANDIDATE
+  COMPANY_ADMIN
+  ADMIN
+}
+
+enum RemotePreference {
+  REMOTE
+  HYBRID
+  ONSITE
+  ANY
+}
+
+enum CompanySize {
+  STARTUP
+  SMALL
+  MEDIUM
+  LARGE
+  ENTERPRISE
+}
+
+enum LocationType {
+  REMOTE
+  HYBRID
+  ONSITE
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  FREELANCE
+  INTERNSHIP
+}
+
+enum ExperienceLevel {
+  JUNIOR
+  MID
+  SENIOR
+  LEAD
+  EXECUTIVE
+}
+
+enum JobStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  EXPIRED
+  CLOSED
+}
+
+enum SalaryPeriod {
+  YEARLY
+  MONTHLY
+  HOURLY
+}
+
+enum ApplicationStatus {
+  APPLIED
+  REVIEWING
+  INTERVIEW
+  OFFERED
+  REJECTED
+  WITHDRAWN
+  HIRED
+}
+
+enum EmploymentStatus {
+  CURRENT
+  FORMER
+  INTERVIEWED
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  FLAGGED
+  REMOVED
+}
+
+enum SkillCategory {
+  LANGUAGE
+  FRAMEWORK
+  TOOL
+  SOFT_SKILL
+  METHODOLOGY
+  OTHER
+}
+
+enum Proficiency {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum InterviewType {
+  PHONE
+  VIDEO
+  ONSITE
+  TAKE_HOME
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum NotificationType {
+  APPLICATION_STATUS_CHANGED
+  NEW_MATCHING_JOB
+  REVIEW_APPROVED
+  JOB_EXPIRING
+  INTERVIEW_SCHEDULED
+  RESPONSE_OVERDUE
+}
+
+// ─── Models ─────────────────────────────────────────
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  passwordHash   String
+  name           String
+  role           UserRole
+  avatarUrl      String?
+  emailVerified  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  candidateProfile CandidateProfile?
+  companies        CompanyAdmin[]
+  applications     Application[]
+  reviews          Review[]
+  notifications    Notification[]
+  savedJobs        SavedJob[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model CandidateProfile {
+  id                   String           @id @default(cuid())
+  userId               String           @unique
+  headline             String?
+  bio                  String?
+  resumeUrl            String?
+  locationCity         String?
+  locationCountry      String?
+  remotePreference     RemotePreference @default(ANY)
+  salaryExpectationMin Int?
+  salaryExpectationMax Int?
+  salaryCurrency       String?
+  availableFrom        DateTime?
+  isOpenToWork         Boolean          @default(true)
+  completenessScore    Int              @default(0)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  user   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills CandidateSkill[]
+
+  @@index([isOpenToWork])
+  @@index([locationCountry])
+}
+
+model Company {
+  id                  String      @id @default(cuid())
+  name                String
+  slug                String      @unique
+  logo                String?
+  description         String?
+  website             String?
+  industry            String?
+  size                CompanySize?
+  foundedYear         Int?
+  headquartersCity    String?
+  headquartersCountry String?
+  isVerified          Boolean     @default(false)
+  healthScore         Int         @default(0)
+  responseRate        Float       @default(1.0)
+  avgResponseDays     Float       @default(0)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  admins  CompanyAdmin[]
+  jobs    Job[]
+  reviews Review[]
+
+  @@index([slug])
+  @@index([healthScore])
+  @@index([industry])
+}
+
+model CompanyAdmin {
+  id        String   @id @default(cuid())
+  userId    String
+  companyId String
+  isOwner   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+}
+
+model Job {
+  id               String         @id @default(cuid())
+  companyId        String
+  title            String
+  description      String
+  requirements     String?
+  salaryMin        Int
+  salaryMax        Int
+  salaryCurrency   String         @default("USD")
+  salaryPeriod     SalaryPeriod   @default(YEARLY)
+  locationType     LocationType
+  locationCity     String?
+  locationCountry  String?
+  employmentType   EmploymentType @default(FULL_TIME)
+  experienceLevel  ExperienceLevel
+  status           JobStatus      @default(DRAFT)
+  biasScore        Float?
+  publishedAt      DateTime?
+  expiresAt        DateTime?
+  renewalCount     Int            @default(0)
+  applicationCount Int            @default(0)
+  viewCount        Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  skills       JobSkill[]
+  applications Application[]
+  savedBy      SavedJob[]
+
+  @@index([status, publishedAt])
+  @@index([companyId])
+  @@index([locationType])
+  @@index([experienceLevel])
+  @@index([salaryMin, salaryMax])
+  @@index([expiresAt])
+}
+
+model Skill {
+  id       String        @id @default(cuid())
+  name     String        @unique
+  slug     String        @unique
+  category SkillCategory
+
+  candidates CandidateSkill[]
+  jobs       JobSkill[]
+
+  @@index([category])
+}
+
+model CandidateSkill {
+  id          String      @id @default(cuid())
+  profileId   String
+  skillId     String
+  proficiency Proficiency @default(INTERMEDIATE)
+  isVerified  Boolean     @default(false)
+
+  profile CandidateProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  skill   Skill            @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, skillId])
+}
+
+model JobSkill {
+  id         String  @id @default(cuid())
+  jobId      String
+  skillId    String
+  isRequired Boolean @default(true)
+
+  job   Job   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, skillId])
+}
+
+model Application {
+  id          String            @id @default(cuid())
+  jobId       String
+  candidateId String
+  status      ApplicationStatus @default(APPLIED)
+  coverNote   String?
+  appliedAt   DateTime          @default(now())
+  respondedAt DateTime?
+  updatedAt   DateTime          @updatedAt
+
+  job        Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate  User        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  interviews Interview[]
+
+  @@unique([jobId, candidateId])
+  @@index([candidateId, status])
+  @@index([jobId, status])
+  @@index([appliedAt])
+}
+
+model Review {
+  id               String           @id @default(cuid())
+  companyId        String
+  authorId         String
+  title            String
+  rating           Int
+  pros             String
+  cons             String
+  interviewProcess String?
+  salaryShared     Int?
+  role             String?
+  employmentStatus EmploymentStatus
+  isAnonymous      Boolean          @default(true)
+  isVerified       Boolean          @default(false)
+  status           ReviewStatus     @default(PENDING)
+  companyResponse  String?
+  createdAt        DateTime         @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, authorId])
+  @@index([companyId, status])
+  @@index([rating])
+}
+
+model Interview {
+  id                    String          @id @default(cuid())
+  applicationId         String
+  scheduledAt           DateTime
+  type                  InterviewType
+  duration              Int?
+  notes                 String?
+  status                InterviewStatus @default(SCHEDULED)
+  feedbackFromCompany   String?
+  feedbackFromCandidate String?
+  createdAt             DateTime        @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@index([scheduledAt])
+}
+
+model SavedJob {
+  id          String   @id @default(cuid())
+  candidateId String
+  jobId       String
+  savedAt     DateTime @default(now())
+
+  candidate User @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  job       Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, jobId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  isRead    Boolean          @default(false)
+  link      String?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+}

@@ -1,0 +1,73 @@
+name: "Executor"
+
+on:
+  schedule:
+    - cron: "0 * * * *" # Every hour
+  workflow_dispatch:
+
+concurrency:
+  group: executor
+  cancel-in-progress: false
+
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.REPO_PAT }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Check for issues to work on
+        id: check
+        run: |
+          ISSUE=$(gh issue list --state open --label "p1" --json number --limit 1 | jq '.[0].number // empty')
+          if [ -z "$ISSUE" ]; then
+            ISSUE=$(gh issue list --state open --label "p2" --json number --limit 1 | jq '.[0].number // empty')
+          fi
+          if [ -z "$ISSUE" ]; then
+            ISSUE=$(gh issue list --state open --label "p3" --json number --limit 1 | jq '.[0].number // empty')
+          fi
+          if [ -z "$ISSUE" ]; then
+            echo "No issues to work on"
+            echo "has_issue=false" >> $GITHUB_OUTPUT
+          else
+            echo "Working on issue #$ISSUE"
+            echo "has_issue=true" >> $GITHUB_OUTPUT
+            echo "issue=$ISSUE" >> $GITHUB_OUTPUT
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Execute issue
+        if: steps.check.outputs.has_issue == 'true'
+        run: |
+          git config user.name "Candid Bot"
+          git config user.email "bot@getcandid.com"
+
+          ISSUE_BODY=$(gh issue view ${{ steps.check.outputs.issue }} --json body,title -q '"\(.title)\n\n\(.body)"')
+
+          claude --print \
+            --model claude-sonnet-4-5-20250929 \
+            --prompt "You are the executor agent. Read .agents/executor.md for instructions. Work on issue #${{ steps.check.outputs.issue }}: $ISSUE_BODY" \
+            --allowedTools "Bash,Read,Write,Edit,Glob,Grep"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push changes
+        if: steps.check.outputs.has_issue == 'true'
+        run: |
+          git push origin main || echo "Nothing to push"

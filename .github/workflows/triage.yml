@@ -1,0 +1,40 @@
+name: "Triage"
+
+on:
+  schedule:
+    - cron: "0 10 * * *" # Daily at 10:00 UTC
+  workflow_dispatch:
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run Triage
+        run: |
+          claude --print \
+            --model claude-sonnet-4-5-20250929 \
+            --prompt "$(cat .agents/triage.md)" \
+            --allowedTools "Bash(gh issue:*),Bash(gh api:*),Bash(git log:*),Read,Write"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Commit daily summary
+        run: |
+          git config user.name "Candid Bot"
+          git config user.email "bot@getcandid.com"
+          git add docs/daily-summary.md || true
+          git diff --cached --quiet || git commit -m "docs: daily summary $(date -u +%Y-%m-%d)"
+          git push || true
